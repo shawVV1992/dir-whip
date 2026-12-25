@@ -10,8 +10,6 @@ paths.config_file_path.
 Layer: core
 Refs: spec 5.6
 Key exports:
-  - load_config -- current allowlist as structured {"files": [sorted], "dirs": [sorted]}.
-  - load_allowlist_legacy_count -- count of ignored legacy flat entries (clean-break visibility signal).
   - write_config -- row-level edit writing the two-key flow block; comments preserved.
 """
 
@@ -20,7 +18,6 @@ import re
 
 from .paths import config_file_path
 
-from .allowlist import load_allowlist_state
 from .allowlist import format_allowlist as _allowlist_format
 
 # ---------------------------------------------------------------- Constants
@@ -43,29 +40,6 @@ def _format_mapping(parsed):
 
 
 # ---------------------------------------------------------------- Path resolution
-
-
-# ---------------------------------------------------------------- Load
-
-def load_config():
-    """Read the current allowlist as the structured mapping.
-
-    Thin delegate to allowlist.load_allowlist_state (ONE read-side
-    source). Returns {"files": [sorted...], "dirs": [sorted...]} --
-    validated, normalized, deduped; missing/unreadable file -> empty
-    mapping (fail-closed).
-    """
-    return load_allowlist_state()[0]
-
-
-def load_allowlist_legacy_count():
-    """Number of ignored legacy flat entries under the allowlist key.
-
-    Thin delegate to allowlist.load_allowlist_state (ONE read-side
-    source); non-zero only when the raw value is a LIST with string
-    entries -- the clean-break visibility signal for /dir-whip list.
-    """
-    return load_allowlist_state()[1]
 
 
 # ---------------------------------------------------------------- Row-level write (preserves comments)

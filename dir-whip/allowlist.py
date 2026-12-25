@@ -32,9 +32,6 @@ from .paths import to_fwd
 MAX_FILENAME_LEN = 255
 MAX_DIR_LEN = 4096
 
-# ---------------------------------------------------------------- Validation
-
-
 def _validate_file(name):
     """Strict file basename checks (spec 5.6).
 
@@ -116,9 +113,6 @@ def _normalize_for_match(path):
     return s
 
 
-# ---------------------------------------------------------------- Core parsing
-
-
 def parse_allowlist(raw):
     """Parse the raw ``allowlist`` config value into structured sets.
 
@@ -131,7 +125,6 @@ def parse_allowlist(raw):
     ``{"files": {"a.txt"}, "dirs": {"proj/sub"}}``.
     """
     if not isinstance(raw, dict):
-        # Legacy flat list / missing key / scalar -> fail-closed ignore.
         return {"files": set(), "dirs": set()}
     files = set()
     dirs = set()
@@ -187,9 +180,6 @@ def format_allowlist(parsed):
     return {"files": sorted(files_out), "dirs": sorted(dirs_out)}
 
 
-# ---------------------------------------------------------------- Matching helpers
-
-
 def is_allowlist_file(name, parsed):
     """Check whether a basename is allowlisted as a root file.
 
@@ -199,7 +189,6 @@ def is_allowlist_file(name, parsed):
     """
     if not isinstance(name, str):
         return False
-    # Use basename if a path was passed (defensive)
     base = os.path.basename(to_fwd(name.strip()))
     if not base:
         base = name.strip()
@@ -251,17 +240,13 @@ def is_allowlist_dir(path, working_dir_root, parsed):
     return False
 
 
-# ---------------------------------------------------------------- Supplemental helpers (for allowlist_writer / report)
-
-
 def load_allowlist_state(path=None):
     """Read the structured allowlist state from dir-whip-config.yaml.
 
     ONE file read + parse + legacy count: returns
     ({"files": [sorted], "dirs": [sorted]}, legacy_count). Missing /
     unreadable file -> strict-empty mapping + 0 (fail-closed). The
-    single read-side source for allowlist_writer.load_config /
-    load_allowlist_legacy_count and report.load_allowlist_state.
+    single read-side source for report.load_allowlist_state.
     """
     if path is None:
         path = config_file_path()

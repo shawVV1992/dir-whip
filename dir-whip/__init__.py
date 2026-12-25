@@ -14,6 +14,8 @@ Key exports:
   - register -- register the host hooks, the dir_whip_allow_path tool, the /dir-whip command, the bundled skill and the event bus (single fail-open layer).
   - _guard_hook, on_start, on_post_tool_call, on_post_approval_response, on_pre_command, on_subagent_start, on_subagent_stop, on_transform_tool_result, on_pre_verify -- the thin host-hook adapters; each fail-open, never raises.
   - state.session.session_cwd_fn / agent_cwd_fn / project_active_fn -- injected host-API slots; unimportable host API -> None -> documented fallback.
+
+Size: the single host-API touch point and hook-adapter convergence layer (spec 5.1); splitting would spread host imports and fail-open adapters outside the assembly boundary.
 """
 
 import json

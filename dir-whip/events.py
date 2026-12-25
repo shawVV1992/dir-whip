@@ -183,13 +183,7 @@ def bus_emit(event_name, payload):
     (a namespaced name raises ValueError, fail-closed).
     """
     try:
-        if not state.session.emit_enabled:
-            logger.debug(
-                "dir-whip: event bus unavailable, skipping emit(%s)",
-                event_name,
-            )
-            return
-        ctx = state.session.registered_ctx
+        ctx = state.session.registered_ctx if state.session.emit_enabled else None
         if not ctx or not callable(getattr(ctx, "emit", None)):
             logger.debug(
                 "dir-whip: event bus unavailable, skipping emit(%s)",

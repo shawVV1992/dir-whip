@@ -46,8 +46,6 @@ from .paths import (
 
 logger = logging.getLogger("dir-whip")
 
-# ---------------------------------------------------------------- Runtime allowlist state
-
 # The process-lifetime exemption set + its lock live in state.session.
 # They survive reset_all and are cleared explicitly by
 # runtime_allowlist_clear (session start / register).
@@ -118,38 +116,28 @@ def runtime_allowlist_clear():
 def dir_whip_allow_path(args, working_dir_root=None, **kwargs):
     """Tool handler: add a path to the runtime allowlist (spec 5.7, 5.11).
 
-    Accepts either the tool-handler contract (args dict + extra kwargs
-    such as task_id, per host registry dispatch) or a bare path string
-    (direct helper/test callers); returns a confirmation string. This is
-    the plugin's ONLY tool; ctx.register_tool wiring happens in
-    __init__.py (register). working_dir_root passes through to the add
-    layer's value-domain assertion (the handler injects the resolved
-    root; the bare-path/rootless form skips the assertion).
+    Accepts the host handler contract (args dict + kwargs) or a bare path
+    string; returns a confirmation string. The plugin's only eager tool;
+    register_tool wiring lives in __init__.py. working_dir_root passes to
+    the add-layer assertion (None skips it).
     """
     path = args.get("path") if isinstance(args, dict) else args
     return runtime_allowlist_add(path, working_dir_root=working_dir_root)
 
 
-# ---------------------------------------------------------------- Narrow cache refresh
-
 def refresh_allowlist_cache():
-    """Narrow cache refresh for the unified allowlist.
+    """Narrow cache refresh after an allowlist file edit.
 
-    Invalidates the cache so the next get_cached_config / classify_target
-    sees the updated file. Delegates to config.invalidate_config_cache;
-    config no longer reaches this module's state (the runtime allowlist
-    lives in state.session and reset_cache does not clear it).
+    Delegates to config.invalidate_config_cache; reset_cache does not clear
+    the runtime allowlist (state.session).
     """
     return config.invalidate_config_cache()
 
 
-# ---------------------------------------------------------------- Tool schema + entry gating (spec 5.11)
-
-# The plugin's ONLY tool (OpenAI function-call format required by the host
-# tools registry); registered at register() via ctx.register_tool. Optional
-# confirm parameter + two-step flow: call without confirm to obtain the
-# confirmation payload, relay it to the user, re-call with confirm=true
-# only after explicit user approval.
+# The allow_path tool schema (OpenAI function-call format required by the
+# host tools registry); registered eagerly at register(). Two-step confirm
+# flow: call without confirm for the payload, re-call confirm=true after
+# explicit user approval.
 def _allow_path_tool_schema():
     """Build the dir_whip_allow_path schema as a plain dict.
 
@@ -329,18 +317,12 @@ def _confirmed_add(args, path, session_id, kwargs):
 def handle(args, session_id=None, **kwargs):
     """The allow_path tool's entry-gating chain (spec 5.11).
 
-    Strict order: subagent rejection -> Working Directory root rejection
-    -> outside-root rejection -> two-step user confirmation. The first
-    call (confirm absent/false) returns the confirmation payload WITHOUT
-    adding and records the path as confirmation-issued; confirm=true adds
-    ONLY an already-confirmed path (an unconfirmed confirm=true
-    re-issues the payload and marks the path confirmed -- confirm never
-    adds on its own). A successful add emits the allowlisted bus event +
-    the symmetric runtime-allowlist-add stats row; rejections record
-    block stats rows that are bus-skipped (rule_keys in
-    events._BUS_SKIP_RULE_KEYS). The fail-open catch lives in the
-    assembly-layer adapter, not here; the phases are the helper calls
-    above.
+    Strict order: subagent -> root -> outside-root rejection -> two-step
+    confirmation (first call returns payload only; confirm=true adds only a
+    previously confirmed path). Adds emit the allowlisted bus event and a
+    stats row; rejections are stats-only (rule_keys in
+    events._BUS_SKIP_RULE_KEYS). Fail-open catch lives in the assembly
+    adapter; phases are the helper calls above.
     """
     path = args.get("path") if isinstance(args, dict) else args
     confirm = bool(args.get("confirm")) if isinstance(args, dict) else False

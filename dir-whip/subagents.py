@@ -10,7 +10,6 @@ Refs: spec 5.4, spec 5.16, spec 5.18
 Key exports:
   - _is_subagent_session -- True when session_id is a live child (subagent) session (single authoritative name).
   - owner_session -- pending-set owner: child -> explicit parent or top_session fallback; None when unknown.
-  - register_child -- record a child's parent link for pending-set inheritance.
   - subagent_start -- subagent_start observer: track the child + open the child stats context.
   - subagent_stop -- subagent_stop observer: untrack the child + close the child stats context.
   - record_top_session -- record the current top-level session id (child-inheritance fallback).
@@ -34,26 +33,6 @@ def _is_subagent_session(session_id):
     """True when session_id is a live child (subagent) session (5.4)."""
     with state.session.lock:
         return session_id in state.session.child_session_ids
-
-
-def register_child(child_session_id, parent_session_id):
-    """Record a child session's parent link (pending-set inheritance)."""
-    try:
-        with state.session.lock:
-            state.session.session_parents[child_session_id] = (
-                parent_session_id or state.session.top_session
-            )
-    except Exception as exc:
-        logger.debug("dir-whip: audit register child error: %s", exc)
-
-
-def _audit_unregister_child(child_session_id):
-    """Drop a child session's parent link when the subagent stops."""
-    try:
-        with state.session.lock:
-            state.session.session_parents.pop(child_session_id, None)
-    except Exception as exc:
-        logger.debug("dir-whip: audit unregister child error: %s", exc)
 
 
 def record_top_session(session_id):
@@ -94,7 +73,13 @@ def subagent_start(child_session_id=None, child_role=None, child_goal=None,
                 state.session.child_session_ids.add(child_session_id)
             # Record the parent link so the child's audit detections
             # resolve into the parent's pending-violation set.
-            register_child(child_session_id, parent_session_id)
+            try:
+                with state.session.lock:
+                    state.session.session_parents[child_session_id] = (
+                        parent_session_id or state.session.top_session
+                    )
+            except Exception as exc:
+                logger.debug("dir-whip: audit register child error: %s", exc)
         stats_set_session(is_subagent=True)
         detail = {
             "child_session_id": child_session_id,
@@ -132,7 +117,11 @@ def subagent_stop(child_session_id=None, child_subagent_id=None,
         if child_session_id:
             with state.session.lock:
                 state.session.child_session_ids.discard(child_session_id)
-            _audit_unregister_child(child_session_id)
+            try:
+                with state.session.lock:
+                    state.session.session_parents.pop(child_session_id, None)
+            except Exception as exc:
+                logger.debug("dir-whip: audit unregister child error: %s", exc)
         # Close the child stats context: flip is_subagent back to False but
         # PRESERVE the parent session fields (profile/session_id/started_at).
         stats_set_session(is_subagent=False)
@@ -155,4 +144,4 @@ def subagent_stop(child_session_id=None, child_subagent_id=None,
         logger.debug("dir-whip: subagent_stop hook error: %s", exc)
 
 
-__all__ = ["_is_subagent_session", "owner_session", "register_child", "subagent_start", "subagent_stop", "record_top_session"]
+__all__ = ["_is_subagent_session", "owner_session", "subagent_start", "subagent_stop", "record_top_session"]

@@ -206,41 +206,29 @@ def render():
         working_dir_root = effective_working_dir_root(ctx)
         lines = []
 
-        # Line 1: version (plugin.yaml, unknown fallback).
         lines.append("[dir-whip] v%s" % plugin_version())
 
-        # Line 2: state (enabled/disabled).
         lines.append("State: enabled" if working_dir_root else "State: disabled")
 
-        # Line 3: Working Directory + resolving source (5.5 chain).
         lines.append(_render_working_dir_line(working_dir_root))
 
-        # Line 4: allowlist multi-line block (formatter above).
         state_map, legacy_n = load_allowlist_state()
         lines.extend(_render_allowlist_lines(state_map, legacy_n))
 
-        # Anomaly-only WARNING (formatter above).
         warning = _render_warning_line(cfg, ctx)
         if warning:
             lines.append(warning)
 
-        # Stats File (always): stats.jsonl absolute path (session profile
-        # home), placed before Debug Log.
         lines.append("Stats File: %s" % stats_jsonl_path())
 
-        # Debug Log (second-to-last): absolute path from logsetup.
         lines.append(_render_debug_log_line())
 
-        # Health (LAST): single Good when clean; with problems a brief
-        # issue list (one indented line per problem).
         lines.extend(_render_health_lines(working_dir_root))
 
         return "\n".join(lines)
     except Exception as exc:
         return "[dir-whip] report failed: %s" % exc
 
-
-# ---------------------------------------------------------------- Allowlist read state + two-section rendering
 
 def load_allowlist_state():
     """Current structured allowlist + ignored legacy count.
@@ -307,9 +295,6 @@ def render_current_state():
     state_map, _legacy = load_allowlist_state()
     return render_two_sections(state_map["files"], state_map["dirs"])
 
-
-# ---------------------------------------------------------------- /dir-whip slash-command family
-# (registration + dispatch + the allow|remove|list handlers.)
 
 def _list_candidates():
     """Scan working_dir_root for allow candidates.
@@ -669,8 +654,6 @@ def register_dir_whip_commands(ctx):
         logger.warning("dir-whip: register_command failed: %s", exc)
 
 
-# Declared surface: render + version probe + the command family entry
-# points + the shared read-side accessors and command-output helpers.
 __all__ = [
     "_dir_whip_cmd",
     "load_allowlist_state",

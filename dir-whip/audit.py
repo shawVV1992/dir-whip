@@ -7,7 +7,7 @@ post-check and the dir_whip_settle tool. The classification chain is
 INJECTED via set_classifier to break the audit<->guard cycle. Pure
 decision layer: no host imports, no audit_prompts import.
 
-Layer: core
+Layer: core+registration-helper
 Refs: spec 5.18
 Key exports:
   - set_classifier -- wire the classification chain (assembly-layer injection).
@@ -369,8 +369,6 @@ def audit_post_check(session_id, task_id, is_subagent=False):
         logger.debug("dir-whip: audit post check error (fail-open): %s", exc)
 
 
-# ---------------------------------------------------------------- dir_whip_settle tool surface
-
 # dir_whip_settle tool schema (OpenAI function-call format, same contract
 # as ALLOW_PATH_TOOL_SCHEMA). Defined HERE (not __init__.py) because the
 # lazy registration fires from transform_tool_result without register()
@@ -557,20 +555,14 @@ def settle_paths(session_id, paths):
     """dir_whip_settle core: move pending root writes into the audit
     quarantine, settling the L3 latch.
 
-    Hard constraints: subagent sessions rejected (remediation is the
-    parent's job); ONLY paths currently in this session's pending set are
-    accepted (zero arbitrary filesystem capability -- unknown paths are
-    rejected before any filesystem action, all-or-nothing); relative args
-    are resolved against working_dir_root then matched against the
-    normalized pending keys. Each accepted path is shutil.move'd into
-    <dir-whip home>/audit-quarantine/<YYYYMMDD_HHMMSS>/ (layout-aware
-    profile home, the stats.jsonl family -- out of the workspace root;
-    legacy <root>/.hermes/ quarantine data is NOT migrated) and dropped
-    from the pending set; a path that no longer exists is an idempotent
-    successful no-op settlement. Returns {"settled": [<root-relative
-    paths>]} (relative for privacy) or {"error": "<reason>"} on
-    rejection/failure -- fail-open: a move error leaves the latch
-    latched.
+    Hard constraints: subagent sessions rejected; ONLY paths in this
+    session's pending set are accepted (zero arbitrary filesystem capability;
+    all-or-nothing validation before any move); relative args resolve against
+    working_dir_root. Accepted paths move to the profile dir-whip home's
+    audit-quarantine/<YYYYMMDD_HHMMSS>/ and leave the pending set; a missing
+    path is an idempotent no-op. Returns {"settled": [root-relative paths]}
+    (relative for privacy) or {"error": "<reason>"}; fail-open: a move error
+    leaves the latch latched.
     """
     try:
         if session_id and subagents._is_subagent_session(session_id):
@@ -594,10 +586,8 @@ def settle_paths(session_id, paths):
         keys, error = _resolve_settle_keys(paths, working_dir_root, pending)
         if error or keys is None:
             return error
-        # The quarantine lives under the dir-whip home (<profile
-        # home>/dir-whip/audit-quarantine/<ts>/), layout-aware via
-        # paths.profile_home -- the stats.jsonl / dir-whip.log family.
-        # Out of the workspace root; no legacy data migration.
+        # Quarantine lives under the profile dir-whip home, outside the
+        # workspace root.
         home = dirwhip_home(state.session.session_profile)
         quarantine_dir = os.path.join(
             str(home), "audit-quarantine",

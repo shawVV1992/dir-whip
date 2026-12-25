@@ -115,20 +115,13 @@ def transform_tool_result(tool_name=None, args=None, result=None,
                              session_id=None, task_id=None, **kwargs):
     """L1 fire-once notice hook, registered at register().
 
-    Returning a string REPLACES the tool result the model sees next turn;
-    None leaves it unchanged. The audit pairs the write-class tools
-    (terminal / execute_code), so only THOSE results are decorated.
-    Appends ONE notice naming every
-    unannounced pending violation, then flips the announced flags (HARD
-    fire-once: one notice per violation, never re-appended). Non-string
-    results are untouched; JSON error results are not decorated; nothing
-    unannounced -> None. Fail-open: any exception -> None.
-
-    Ordering (live-verified): transform_tool_result fires BEFORE
-    post_tool_call for paired tools, so the audit re-scan runs HERE first --
-    it pops the pre snapshot and fills the pending set, then the notice
-    reads it. The post_tool_call call stays as an order-agnostic no-op
-    fallback. The audit runs exactly once regardless of hook order.
+    Returning a string replaces the tool result; None leaves it unchanged.
+    Only paired write-class tools are decorated. Appends ONE notice naming
+    every unannounced pending violation, flips the announced flags (hard
+    fire-once), and skips non-string / error-JSON / empty-pending results.
+    Ordering: transform_tool_result fires before post_tool_call, so the
+    audit re-scan runs here first (the post_tool_call call is an
+    order-agnostic fallback; the audit runs once). Fail-open -> None.
     """
     try:
         if tool_name not in AUDIT_PAIRED_TOOLS:
@@ -151,13 +144,9 @@ def transform_tool_result(tool_name=None, args=None, result=None,
             return None
         for path in unannounced:
             mark_announced(session_id, path)
-        # Lazy registration: the settle tool enters the registry on the
-        # FIRST notice fire (not at register() -- the eager tool surface is
-        # pinned to dir_whip_allow_path alone). The L4 family lives in
-        # audit.py, reached via a function-local import (call-site
-        # laziness only -- audit is already module-level imported; not a
-        # cycle break). Registration failure must never eat the notice
-        # (fail-open inside the helper).
+        # Lazy registration on the FIRST notice fire (the eager tool surface
+        # is dir_whip_allow_path alone); the local import is call-site
+        # laziness only. Registration failure never eats the notice (fail-open).
         from . import audit as _audit
         _audit.lazy_register_settle_tool()
         return result + "\n\n" + _audit_notice_message(unannounced)
@@ -317,8 +306,6 @@ def on_session_start(session_id):
         logger.debug("dir-whip: audit session start error: %s", exc)
 
 
-# Declared conversation-side surface: hook entry + L3 gate pair +
-# continuation nudge + session-start reset.
 __all__ = [
     "transform_tool_result",
     "is_error_json_result",

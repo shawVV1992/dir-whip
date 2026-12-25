@@ -8,7 +8,7 @@ lock-guarded cache (both live in the state.config container). Single
 unified ``allowlist:`` key, strict empty fallback, no backward compat.
 
 Layer: core+host-guarded
-Refs: spec 5.5, spec 5.6, spec 5.7
+Refs: spec 5.5, spec 5.6, spec 5.7, spec 5.8
 Key exports:
   - get_cached_config -- cached (working_dir_root, allowlist); seeds the session root.
   - resolved_config -- cached (working_dir_root, allowlist) for the registered ctx; (None, []) on failure.
@@ -100,19 +100,13 @@ def load_guard_config(config_path=None):
 def resolve_working_dir_root(ctx, config_path=None, cfg=None):
     """Resolve the Working Directory for the current profile (spec 5.5).
 
-    3-step chain (deliberately different from the script-side 4-step
-    chain in workspace_resolver.py): dir-whip-config.yaml explicit
-    working_dir_root (authoritative) -> current profile terminal.cwd
-    (HERMES_HOME/config.yaml for "default", else HERMES_HOME/profiles/
-    <name>/config.yaml via ctx.profile_name) -> fail-open (WARNING +
-    None, guard disabled). The TERMINAL_CWD / HERMES_SESSION_PROFILE env
-    steps are NOT part of the plugin chain. Resolution happens once at
-    register() (cached); None -> all guard checks allow. The resolving
-    step is recorded in state.session.working_dir_source for the
-    report (dir-whip-config / profile-config / fail-open).
-
-    cfg: an already-loaded dir-whip-config.yaml result (the caller loaded
-    it for its own keys); omitted -> the file is read here, once.
+    3-step chain (different from the script-side 4-step chain in
+    workspace_resolver.py): dir-whip-config.yaml working_dir_root
+    (authoritative) -> current profile terminal.cwd via ctx.profile_name ->
+    fail-open WARNING + None (guard disabled). TERMINAL_CWD /
+    HERMES_SESSION_PROFILE are not part of the plugin chain. Records the
+    resolving step in state.session.working_dir_source; cfg is an
+    already-loaded dir-whip-config.yaml result (omitted -> read once here).
     """
     # 1. dir-whip-config.yaml explicit value (authoritative when set)
     try:
@@ -233,8 +227,6 @@ def set_session_profile(profile):
     """
     state.session.session_profile = profile
 
-
-# ---------------------------------------------------------------- Config cache (spec 5.5/5.8)
 
 def _resolve_config(ctx, config_path=None):
     """Resolve working_dir_root + the raw allowlist value (ONE config read)."""
@@ -365,7 +357,6 @@ def reset_cache():
     stats.stats_reset()
 
 
-# Declared public surface.
 __all__ = [
     "get_cached_config",
     "resolved_config",

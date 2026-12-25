@@ -112,21 +112,14 @@ def _inject_reminder(ctx, session_id):
 
 
 def append_reminder_fallback(audited_result, original_result, session_id):
-    """One-shot pending-notes tail after an unavailable session start
-    (generalized queue -- reminder note + suppressed
-    orphan notice ride the SAME first eligible call, single-tail
-    concatenation; each note keeps its own fire-once flag and stats row).
+    """One-shot pending-notes tail after an unavailable session start.
 
-    Eligibility: top-level session only, at least one flag armed
-    (reminder unavailable branch / suppressed orphan notice), and the
-    result must be a string (error JSON results are NOT decorated). A
-    non-eligible call does NOT consume the flags -- the notes wait for
-    the next eligible call. The base text is the audit-adjusted return
-    when there is one (the notes land after it, tail append), else the
-    original result. Fire-once per note: on firing each flag is cleared
-    and its stats row recorded (two rows on one physical delivery).
-    Never raises; on any failure the audited result is returned
-    untouched (fail-open)."""
+    Reminder note and suppressed orphan notice ride the SAME first eligible
+    top-level call (single tail append); each keeps its own fire-once flag
+    and stats row. Eligibility requires an armed flag and a non-error string
+    result (audited result preferred over original); a non-eligible call
+    does NOT consume the flags. Never raises; on failure returns
+    audited_result untouched (fail-open)."""
     try:
         pending_reminder = state.session.reminder_pending_fallback
         pending_orphan = state.session.orphan_pending_fallback
@@ -347,8 +340,8 @@ def session_start(session_id, ctx):
     _deliver_orphan_notice(working_dir_root, allowlist, session_id, ctx)
 
 
-# The assembly transform_tool_result adapter calls this public entry
-# (audit first, then the one-shot fallback note).
+# The assembly transform_tool_result adapter calls append_reminder_fallback
+# after audit_prompts.transform_tool_result.
 __all__ = [
     "session_start",
     "append_reminder_fallback",

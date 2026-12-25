@@ -45,7 +45,6 @@ from . import session_dirs
 logger = logging.getLogger("dir-whip")
 
 
-# --- Command-target extraction shapes (spec 5.10) -----------------------
 # Declarative shapes consumed by _WRITE_SPECS. Each shape is a pure
 # function (seg, redirect_idx) -> literal target tokens. All shapes share
 # the same filtering: operator tokens, flag tokens (leading "-"), redirect
@@ -174,17 +173,11 @@ def chain_targets_with_segment(tokens):
 
 
 def terminal_block_targets(tokens):
-    """Block-tier write targets (spec 5.10, chain-aware).
+    """Block-tier write targets as (target, rule_key) pairs (spec 5.10).
 
-    Tokens are first split into command segments at chain boundaries
-    (5.10: `&&` / `;` / `|` / newline / lone `&`); redirect targets and
-    touch/cp-mv destinations are extracted ONLY inside the segment that
-    contains the write command, never across a chain boundary. Returns a
-    list of (target, rule_key) pairs.
-
-    Non-literal targets (containing $ or `) are skipped -- they fall into
-    the uncertain tier (allow + log) instead. Redirect targets starting
-    with "=" (residue of an unquoted `>=` split) are never valid targets.
+    Chain-aware extraction: targets only inside the segment containing the
+    write command; non-literal targets ($ / `) fall to the uncertain tier;
+    redirect targets starting with "=" are never valid targets.
     """
     return [
         (target, rule_key)
@@ -192,15 +185,11 @@ def terminal_block_targets(tokens):
     ]
 
 
-# ---------------------------------------------------------------- Terminal decision layer
-
-
 def _terminal_base(args, task_id, working_dir_root):
     """Resolve the terminal relative-target base (spec 5.3 step 4).
 
-    Chain: args["workdir"] -> get_session_cwd(task_id) -> working_dir_root.
-    Never os.getcwd(). The resolved base carries the working_dir_root name
-    (the effective root for THIS terminal call).
+    Chain: args["workdir"] -> get_session_cwd(task_id) -> working_dir_root;
+    never os.getcwd(). Returns the effective root for THIS terminal call.
     """
     working_dir_root = (
         (args.get("workdir") if isinstance(args, dict) else None)
@@ -274,8 +263,6 @@ def guard_terminal(args, task_id, working_dir_root, allowlist,
         logger.debug("dir-whip: terminal guard error (fail-open): %s", exc)
         return None
 
-
-# ---------------------------------------------------------------- Terminal decision predicates
 
 # Uncertain-tier inputs (spec 5.10): nested shells, scripting interpreters /
 # download tools, dynamic ($ / `) paths, `=`-residue tokens -> ALLOW + LOG.
