@@ -46,7 +46,7 @@ from .events import (
 
 from .paths import (
     is_absolute_any,
-    is_inside_session_dir,
+    is_inside_session_dir_rel,
     normalize_target,
     to_fwd,
     within_working_dir,
@@ -127,7 +127,7 @@ def _resolve_parsed_allowlist(allowlist):
 
 # ---------------------------------------------------------------- Block message assembly (spec 5.3)
 
-def _orphan_move_line(target, working_dir_root):
+def _orphan_move_line(working_dir_root, rel_fwd):
     """Conditional orphan repair line (spec 5.3).
 
     When the target's FIRST segment under the working root exists on disk
@@ -138,14 +138,13 @@ def _orphan_move_line(target, working_dir_root):
     (absent dir / compliant name / the root target itself).
     """
     try:
-        rel = os.path.relpath(str(target), str(working_dir_root))
-        first = to_fwd(rel).split("/")[0]
+        first = rel_fwd.split("/")[0]
         if not first or first == ".":
             return None
         first_path = os.path.join(str(working_dir_root), first)
         if not os.path.isdir(first_path):
             return None
-        if is_inside_session_dir(first_path, str(working_dir_root)):
+        if is_inside_session_dir_rel(first):
             return None
         return 'mv "%s/%s" "<session_dir>/Outputs/"' % (
             to_fwd(working_dir_root), first
@@ -154,7 +153,7 @@ def _orphan_move_line(target, working_dir_root):
         return None
 
 
-def _block_message(target, working_dir_root, is_subagent=False):
+def _block_message(target, working_dir_root, is_subagent, rel_fwd):
     """Exact block message (spec 5.3).
 
     The command line is built by the shared session_dirs builder; the
@@ -178,7 +177,7 @@ def _block_message(target, working_dir_root, is_subagent=False):
             )
         )
         post_lines = messages.BLOCK_MESSAGE_UNIQUENESS_LINE
-        rename_line = _orphan_move_line(target, working_dir_root)
+        rename_line = _orphan_move_line(working_dir_root, rel_fwd)
         if rename_line:
             post_lines += "\n" + rename_line
         reason_line = messages.BLOCK_MESSAGE_REASON_LINE
@@ -250,7 +249,7 @@ def classify_target(target, working_dir_root, allowlist=None, is_subagent=False,
             return {"outcome": OUTCOME_ALLOW, "rule_key": RULE_KEY_ALLOWED_FILE}
 
     # T3: session dir
-    if is_inside_session_dir(target, working_dir_root):
+    if is_inside_session_dir_rel(rel):
         return {"outcome": OUTCOME_ALLOW, "rule_key": RULE_KEY_SESSION_DIR}
 
     # T4: block (incl. root itself: rel == "." -> root-file)
@@ -258,7 +257,7 @@ def classify_target(target, working_dir_root, allowlist=None, is_subagent=False,
     return {
         "outcome": OUTCOME_BLOCK,
         "rule_key": rule_key,
-        "message": _block_message(target, working_dir_root, is_subagent),
+        "message": _block_message(target, working_dir_root, is_subagent, rel_fwd),
     }
 
 

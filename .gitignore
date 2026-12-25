@@ -31,5 +31,8 @@ tests/
 # ZCode local workspace
 .zcode/
 
+# Agent-planning transcripts (session state)
+.superpowers/
+
 # Local lint tooling (not published)
 ruff.toml

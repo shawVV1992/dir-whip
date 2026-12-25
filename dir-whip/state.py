@@ -122,6 +122,8 @@ class _StatsState:
         self.counters = {}
         self.session = {"profile": None, "session_id": None,
                         "is_subagent": False, "started_at": None}  # is_subagent domain = {False, True}
+        self.jsonl_fd = None
+        self.jsonl_path = None
 
 
 class _ConfigState:

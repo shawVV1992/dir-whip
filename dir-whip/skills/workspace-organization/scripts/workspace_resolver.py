@@ -4,7 +4,7 @@
 READ-ONLY by design: never writes to HERMES_HOME (no persisted state, no rebuild, no hermes_cli import); resolves the current profile's Working Directory via the layered chain (spec 4.4): dir-whip-config.yaml working_dir_root (authoritative) -> HERMES_SESSION_PROFILE profile config.yaml terminal.cwd -> profile enumeration + TERMINAL_CWD candidate roots + path matching -> fail-open None + exactly ONE concise stderr WARNING. Self-contained stdlib only: the line parser below is the SINGLE script-side config parser (scripts stay backend-independent); it duplicates the structured allowlist mapping ``{files, dirs}`` with root-relative entries (no import) to keep parity with dir-whip/allowlist.py (spec v2.7; legacy v2.6 flat tagged lists ignored fail-closed).
 
 Layer: skill-subprocess
-Refs: spec 4.4, spec v2.6, spec v2.7, spec v2.26, spec v2.28
+Refs: spec 4.4, spec v2.6, spec v2.7, spec v2.26, spec v2.28, spec v2.29
 Contract: the `_ws_*` allowlist predicates below are consumed across
 module by audit_workspace.py / search_workspace.py (sibling contract,
 not a private implementation detail).
@@ -132,7 +132,7 @@ def normalize_path(path):
 
 # Session-directory name pattern: YYYYMMDD_HHMMSS with an optional
 # _TaskName suffix; the timestamp must parse as a real datetime.
-SESSION_NAME_RE = re.compile(r"^\d{8}_\d{6}(?:_\S.*)?$")
+SESSION_NAME_RE = re.compile(r"^\d{8}_\d{6}(?:_\S.*)?\Z")
 
 
 def is_session_name(name):

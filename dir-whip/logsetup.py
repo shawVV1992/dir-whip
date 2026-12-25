@@ -17,6 +17,7 @@ Key exports:
 
 import logging
 import logging.handlers
+import os
 
 from . import state
 from .paths import dirwhip_home
@@ -68,6 +69,45 @@ def setup():
         state.session.log_handler_installed = True
 
 
+def _install_rollover_cache(handler):
+    """Track log size in memory; stat the file only on open/rollover."""
+    original_do_rollover = handler.doRollover
+
+    def _do_rollover():
+        original_do_rollover()
+        handler._dirwhip_size = None
+
+    def _should_rollover(record):
+        size = handler._dirwhip_size
+        if size is None:
+            if os.path.exists(handler.baseFilename) and not os.path.isfile(
+                handler.baseFilename
+            ):
+                return False
+            if handler.stream is None:
+                handler.stream = handler._open()
+            handler.stream.seek(0, 2)
+            size = handler.stream.tell()
+        elif handler.stream is None:
+            handler.stream = handler._open()
+        if handler.maxBytes > 0:
+            msg = "%s\n" % handler.format(record)
+            if size + len(msg) >= handler.maxBytes:
+                return True
+            encoding = handler.encoding or "utf-8"
+            errors = handler.errors or "strict"
+            written = len(msg.encode(encoding, errors))
+            if os.linesep != "\n":
+                written += msg.count("\n") * (len(os.linesep) - 1)
+            size += written
+        handler._dirwhip_size = size
+        return False
+
+    handler._dirwhip_size = None
+    handler.shouldRollover = _should_rollover
+    handler.doRollover = _do_rollover
+
+
 def _attach_handler():
     """Build and attach one file handler; return it (None = console only).
 
@@ -109,6 +149,7 @@ def _attach_handler():
                 "dir-whip: stdlib handler unavailable (%s); console only", exc
             )
             return None
+        _install_rollover_cache(handler)
     handler.setLevel(logging.DEBUG)
     handler.setFormatter(logging.Formatter(LOG_FORMAT))
     dir_logger = logging.getLogger("dir-whip")

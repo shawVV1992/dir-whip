@@ -68,6 +68,27 @@ def _token_first_segment(token, working_dir_root):
     return tok.split("/")[0]
 
 
+def _is_creation_signal_seg(first_seg, working_dir_root, verdict=None):
+    """First-segment half of is_creation_signal (shared with guard_create)."""
+    try:
+        if not first_seg or first_seg == ".":
+            return False
+        if verdict is not None:
+            if (
+                not isinstance(verdict, dict)
+                or verdict.get("outcome") != OUTCOME_ALLOW
+                or verdict.get("rule_key") != RULE_KEY_SESSION_DIR
+            ):
+                return False
+        elif not is_compliant(working_dir_root, first_seg):
+            return False
+        return not os.path.isdir(
+            os.path.join(str(working_dir_root), first_seg)
+        )
+    except Exception:
+        return False
+
+
 def is_creation_signal(target, working_dir_root, verdict=None):
     """Unified creation-signal predicate: TRUE when this action WILL
     CREATE a Session Directory -- the target classifies T3 session-dir
@@ -82,20 +103,10 @@ def is_creation_signal(target, working_dir_root, verdict=None):
     error -> False (never raises).
     """
     try:
-        first_seg = _first_segment(target, working_dir_root)
-        if not first_seg or first_seg == ".":
-            return False
-        if verdict is not None:
-            if (
-                not isinstance(verdict, dict)
-                or verdict.get("outcome") != OUTCOME_ALLOW
-                or verdict.get("rule_key") != RULE_KEY_SESSION_DIR
-            ):
-                return False
-        elif not is_compliant(working_dir_root, first_seg):
-            return False
-        return not os.path.isdir(
-            os.path.join(str(working_dir_root), first_seg)
+        return _is_creation_signal_seg(
+            _first_segment(target, working_dir_root),
+            working_dir_root,
+            verdict,
         )
     except Exception:
         return False
@@ -289,7 +300,7 @@ def guard_create(verdict, normalized, working_dir_root, session_id=None,
         if claim is None and not is_slot_occupied(owner):
             # The named creation-signal predicate (T3 ALLOW via the
             # caller-held chain verdict + first-segment absent).
-            if is_creation_signal(normalized, working_dir_root, verdict=verdict):
+            if _is_creation_signal_seg(first_seg, working_dir_root, verdict=verdict):
                 bind(owner, first_seg, working_dir_root)
             return None
         if exists:
@@ -299,7 +310,7 @@ def guard_create(verdict, normalized, working_dir_root, session_id=None,
         if heal_missing_claim(owner, working_dir_root):
             claim = claim_of_owner(owner)
         if claim is None and not is_slot_occupied(owner):
-            if is_creation_signal(normalized, working_dir_root, verdict=verdict):
+            if _is_creation_signal_seg(first_seg, working_dir_root, verdict=verdict):
                 bind(owner, first_seg, working_dir_root)
             return None
         if tokens and target is not None:

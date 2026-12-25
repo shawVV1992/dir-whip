@@ -48,7 +48,6 @@ OTHERWISE
 |----------|--------|
 | Writing any file | Classify target -> reuse the conversation's Session Directory (create only when none exists) -> write to `Outputs/`, `.tmp/` or `Inputs/` per the placement decision |
 | Reusing a file from a past session | Run `python scripts/search_workspace.py --task <substr> --name <glob> --workspace <root>`; copy the found file into this session's `Inputs/` |
-| Root write blocked | Reuse the conversation's Session Directory, re-target there (create only when none exists) |
 | Delete / overwrite / move | Confirmation Protocol (list files -> wait for explicit yes) |
 | User specifies a path | Call `dir_whip_allow_path(path)` (no confirm) to get the confirmation briefing, relay it to the user, then re-call with `confirm=true` only after explicit user approval. Value domain: paths INSIDE the Working Directory only - paths outside need NO entry (writes there are allowed and logged) |
 | Subagent writing | Write to parent-passed dir, never create own session dir |
@@ -59,12 +58,7 @@ Triggered by: any file write, create, save, delete, or move.
 
 ### 1. Classify the target (before every write)
 
-| Target | Guard behavior |
-|--------|----------------|
-| Inside a Session Directory (`YYYYMMDD_HHMMSS_TaskName/...`) | Allow |
-| Root allowlist file (`allowlist` `files` entry) | Allow |
-| Outside the Working Directory | Allow + logged (external) |
-| Working Directory root, non-allowlist | Block |
+Classify before every write; the guard verdict and block message are authoritative.
 
 ### 2. Session directory discipline
 
@@ -81,11 +75,7 @@ conversation (the guard blocks a second creation attempt).
      `python scripts/create_session_dir.py <task> --workspace <root>`
      Example: `python scripts/create_session_dir.py auth-refactor --workspace E:/ws` (replace <task> and <root> with your values)
      then write to `Outputs/`, `.tmp/` or `Inputs/` within it
-3. Every session dir contains `Outputs/` (deliverables), `.tmp/` (scratch) and `Inputs/` (introduced files). A legacy session dir without `Inputs/` stays valid - create it on the first introduced file.
-- Root allows ONLY: `allowlist` `files` entries, session-format dirs (`allowlist` `dirs` subtrees likewise exempt)
-- Project directories inside the workspace can be exempted wholesale via an
-  `allowlist` `dirs` entry (recursive subtree) - add via `/dir-whip allow <path>`
-- `Outputs/` blacklist: `__pycache__/`, `*.pyc`, `node_modules/`, `.DS_Store`, `Thumbs.db`
+3. Every session dir uses the `YYYYMMDD_HHMMSS_TaskName/` format and contains `Outputs/` (deliverables), `.tmp/` (scratch) and `Inputs/` (introduced files). A legacy session dir without `Inputs/` stays valid - create it on the first introduced file.
 
 ### 3. File placement decision (Inputs, .tmp, Outputs)
 
@@ -97,6 +87,7 @@ Classify BEFORE writing, by pipeline stage. First match wins:
    stays put; a processed result is a NEW file in `Outputs/`)
 2. **User-requested deliverable** -- a file the user asked for and will take
    away: report, document, analysis result, chart, export. -> `Outputs/`
+   (for example `Outputs/report.md`)
 3. **Working artifact** -- anything needed only to produce the deliverable:
    scripts, intermediate data, debug output, drafts still being iterated. -> `.tmp/`
 4. **Unsure?** -> `.tmp/` (default; promotion later is always possible, demotion pollutes the deliverable folder)
@@ -148,11 +139,6 @@ Reply with the [Reason]/[Next] template:
 
 Subagent variant: replace "I will create..." with "I will write to the target directory passed by the parent agent."
 
-### 7. Examples
-
-- **Wrong:** writing `<working_dir>/report.md` directly -> blocked by the guard
-- **Correct:** `python scripts/create_session_dir.py report --workspace <working_dir>`, then write the deliverable to `Outputs/report.md` (scratch to `.tmp/`, introduced files to `Inputs/`)
-
 ## Subagent File Protocol
 
 - Parent ensures the target directory exists before delegating (lazy creation is the parent's job)
@@ -162,7 +148,7 @@ Subagent variant: replace "I will create..." with "I will write to the target di
 
 ## Terminal Write Discipline
 
-Layer 1 applies to terminal writes. Guard intercepts redirects (`>` `>>`), `touch`, `cp`/`mv` destinations, and resolvable `mkdir` / `curl -o` / `wget -O` targets; uncertain intent is allowed + logged. In-kernel writes (the `execute_code` tool writing files from inside its interpreter kernel) follow the SAME root-forbid: place them in a Session Directory or an allowlisted path; the write audit pairs around them exactly like terminal writes.
+Layer 1 applies to terminal writes. `execute_code` is not pre-blocked by target parsing: its root-level landings are covered post hoc by the write-audit snapshot pairing and settlement latch, while non-landing behavior and deep-directory content stay outside the observed scope (README Security & Risk).
 
 1. Prefer Session Directories for all writes
 2. One session directory per conversation - a second creation attempt is blocked (session-dir limit)
@@ -177,35 +163,17 @@ Triggered by "tidy workspace" or cron job:
 2. Violations? Classify -> propose -> execute with confirmation
 3. No violations? Report "OK" (or `[SILENT]` in cron mode)
 
-Cron: `script: scripts/audit_workspace.py --gate` + skill `dir-whip:workspace-organization`. Gate emits `{"wakeAgent": false, "violations": 0}` on compliance, `{"wakeAgent": true, "violations": N}` on violations (exactly two keys); gate failure exits 2 with no wakeAgent (an unresolved Working Directory is a gate failure); interactive resolution failure fails open to CWD. Zero auto-delete: the plugin never deletes; the interactive audit lists expired `.tmp/` entries as a read-only proposal ("Expired .tmp entries (proposal only; cleanup needs your confirmation):"). See `references/workspace-audit.md` for the full checklist.
+Cron: `script: scripts/audit_workspace.py --gate` + skill `dir-whip:workspace-organization`. The `wakeAgent` gate JSON/exit-code contract is owned by the script and `references/workspace-audit.md`; `[SILENT]` in cron mode; zero auto-delete (expired `.tmp/` entries are a read-only proposal).
 
 ## Scripts
 
-All scripts: Python 3.11, `--help` support, forward-slash output paths.
-
-| Script | Purpose | Key flags |
-|--------|---------|-----------|
-| create_session_dir.py | Create session dir with Outputs/, .tmp/ + Inputs/ | `--workspace` |
-| audit_workspace.py | Compliance audit + wakeAgent gate line (audit-only, zero delete) | `--workspace`, `--json`, `--gate`, `--days` |
-| search_workspace.py | Cross-session metadata search over session dirs (newest first, stateless) | `--task`, `--name`, `--since`, `--until`, `--limit`, `--workspace`, `--json` |
+Run each script with `--help` for its purpose and flags; the script CLIs are the source.
 
 Boundary: `--workspace` must match the resolved root (exit 2 on mismatch); resolution failure fails open to CWD with one warning.
 
-## Pitfalls
+## Boundaries
 
-| Problem | Cause | Fix |
-|---------|-------|-----|
-| Root write blocked | No session dir available | Reuse the conversation's Session Directory (create only when none exists), re-target |
-| Deliverable in `.tmp/` | Placement not classified | User-requested files -> `Outputs/` |
-| Session dir created at conversation start | Misunderstood lazy creation | Create at first file write only |
-| Second Session Directory in one conversation | Reuse rule missed | Reuse the existing Session Directory; a second creation is blocked |
-| Lazy creation misread as per-task | Task-domain judgment | Judge by conversation, not by task; a new task reuses the same dir |
-| Existing Session Directory ignored | New task treated as a new conversation | Reuse it: write to its `Outputs/` or `.tmp/` |
-| Deleted without confirmation | Instruction treated as confirmation | List files, wait for explicit yes |
-| Existing repos outside workspace | Relocation attempted | Point via rules file, don't relocate |
-| First write without session dir (missed trigger) | Skill not triggered before first write | Before first file write, reuse the conversation's Session Directory or create one: `python scripts/create_session_dir.py <task> --workspace <root>` |
-| Hand-rolled ls/glob for past-session files | Search surface missed | Use `search_workspace.py` (metadata search, newest first) |
-| Introduced file mixed into `.tmp/` or `Outputs/` | Placement not classified | Copied/downloaded/user-provided files -> `Inputs/` |
+- Existing repositories outside the workspace: point to them via a rules file; do not relocate them.
 
 ## Verification
 

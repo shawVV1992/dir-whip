@@ -9,7 +9,7 @@ helper: config_file_path() (profile-aware, fail-open guarded).
 Layer: core
 Refs: spec 5.3, spec 5.5, spec 5.9
 Key exports:
-  - normalize_target -- normalize a target path before classification (chain step 0).
+  - normalize_target -- normalize a target path before classification (chain step 0; idempotent, incl. forward-slash UNC roots).
   - within_working_dir -- containment of target under working_dir_root (spec 5.3 step 6).
   - relativize_target -- privacy relativization; external paths -> ``h:<sha256-prefix>``.
   - is_absolute_any -- rooted on the local OS, Windows-drive-rooted, or backslash-rooted.
@@ -25,6 +25,7 @@ import logging
 import ntpath
 import os
 import re
+from functools import lru_cache
 from pathlib import Path
 
 from . import state
@@ -39,7 +40,24 @@ _DRIVE_ROOTED_RE = re.compile(r"^[A-Za-z]:[\\/]")
 
 # Session-directory name pattern (spec 5.9; session dirs exist only at the
 # Working Directory root).
-SESSION_DIR_RE = re.compile(r"^\d{8}_\d{6}(?:_\S.*)?$")
+SESSION_DIR_RE = re.compile(r"^\d{8}_\d{6}(?:_\S.*)?\Z")
+
+
+@lru_cache(maxsize=256)
+def _is_session_dir_name(name):
+    if not SESSION_DIR_RE.match(name):
+        return False
+    try:
+        datetime.datetime.strptime(name[:15].replace("_", ""), "%Y%m%d%H%M%S")
+        return True
+    except ValueError:
+        return False
+
+
+def is_inside_session_dir_rel(rel):
+    """True when a root-relative path's first segment is a valid session dir."""
+    parts = to_fwd(rel).split("/")
+    return bool(parts and _is_session_dir_name(parts[0]))
 
 
 def is_inside_session_dir(path, working_dir_root):
@@ -48,14 +66,7 @@ def is_inside_session_dir(path, working_dir_root):
         rel = os.path.relpath(path, working_dir_root)
     except ValueError:
         return False
-    parts = to_fwd(rel).split("/")
-    if parts and SESSION_DIR_RE.match(parts[0]):
-        try:
-            datetime.datetime.strptime(parts[0][:15].replace("_", ""), "%Y%m%d%H%M%S")
-            return True
-        except ValueError:
-            return False
-    return False
+    return is_inside_session_dir_rel(rel)
 
 
 def get_hermes_home():
@@ -139,7 +150,11 @@ def _normalize_windows(path, working_dir_root):
     if not drive and working_dir_root:
         root_drive, _ = ntpath.splitdrive(working_dir_root)
         if root_drive:
-            path = root_drive + path
+            # Canonicalize a forward-slash UNC drive (//server/share)
+            # before concatenation so the result stays stable on a second
+            # normalize pass (idempotent).
+            root_drive = root_drive.replace("/", "\\")
+            path = os.path.normpath(root_drive + path)
 
     drive, _ = ntpath.splitdrive(path)
     if not drive:
@@ -319,6 +334,7 @@ __all__ = [
     "is_absolute_any",
     "to_fwd",
     "is_inside_session_dir",
+    "is_inside_session_dir_rel",
     "SESSION_DIR_RE",
     "get_hermes_home",
     "profile_home",

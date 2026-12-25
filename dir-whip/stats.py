@@ -40,6 +40,7 @@ def stats_reset():
     with state.stats.lock:
         state.stats.counters.clear()
         _reset_stats_session_locked()
+        _close_stats_stream()
 
 
 def _reset_stats_session_locked():
@@ -104,33 +105,58 @@ def stats_jsonl_path():
     return dirwhip_home(state.session.session_profile) / STATS_JSONL_NAME
 
 
-def _append_stats_event(event):
-    """Append one JSON line to stats.jsonl (O_APPEND, rollover at 5MB).
+def _close_stats_stream():
+    fd = state.stats.jsonl_fd
+    state.stats.jsonl_fd = None
+    state.stats.jsonl_path = None
+    if fd is not None:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
 
-    Single-process assumption: appends are atomic via os.open O_APPEND; the
-    rollover rename tolerates a missing source (another process already
-    rolled). Raises on failure; callers swallow and log (fail-open).
-    """
-    path = stats_jsonl_path()
+
+def _open_stats_stream(path):
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
     except Exception:
         pass  # surfaced by the os.open failure below
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    state.stats.jsonl_fd = fd
+    state.stats.jsonl_path = str(path)
+    return fd
+
+
+def _append_stats_event(event):
+    """Append one JSON line to stats.jsonl (O_APPEND, rollover at 5MB).
+
+    Single-process assumption: appends are atomic via an O_APPEND descriptor
+    kept per stats path; the rollover rename tolerates a missing source
+    (another process already rolled). Raises on failure; callers swallow and
+    log (fail-open).
+    """
+    path = stats_jsonl_path()
+    if state.stats.jsonl_path != str(path):
+        _close_stats_stream()
+    fd = state.stats.jsonl_fd
+    if fd is None:
+        fd = _open_stats_stream(path)
     try:
-        if path.is_file() and path.stat().st_size > STATS_ROLLOVER_BYTES:
+        if os.fstat(fd).st_size > STATS_ROLLOVER_BYTES:
+            _close_stats_stream()
             try:
                 os.replace(path, path.with_name(STATS_ARCHIVE_NAME))
-            except FileNotFoundError:
-                pass  # another process already rolled
+            except Exception:
+                pass  # rollover is best-effort; the append below still runs
+            fd = _open_stats_stream(path)
     except Exception:
-        pass  # rollover is best-effort; the append below still runs
-    fd = None
+        _close_stats_stream()
+        fd = _open_stats_stream(path)
     try:
-        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
         os.write(fd, (json.dumps(event) + "\n").encode("utf-8"))
-    finally:
-        if fd is not None:
-            os.close(fd)
+    except Exception:
+        _close_stats_stream()
+        raise
 
 
 def stats_record(outcome, tool, rule_key, target=None, reason=None,
